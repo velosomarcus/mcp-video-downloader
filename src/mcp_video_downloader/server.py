@@ -30,8 +30,55 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
-# Downloads directory path - mounted as volume in Docker
+# Downloads directory path.
+#
+# Resolution order (see resolve_downloads_dir()):
+#   1. Explicit value passed to serve() (e.g. from the --downloads-dir CLI flag)
+#   2. MCP_VIDEO_DOWNLOADS_DIR environment variable
+#   3. /downloads if it already exists (the Docker volume-mount default)
+#   4. ~/Downloads/mcp-videos (sensible default when running directly on a host)
+#
+# It defaults to the Docker path here so importing the module keeps its historical
+# behaviour; main()/serve() override it for local (non-Docker) execution.
 DOWNLOADS_DIR = Path("/downloads")
+
+# Environment variable used to configure the downloads directory outside Docker.
+DOWNLOADS_DIR_ENV_VAR = "MCP_VIDEO_DOWNLOADS_DIR"
+
+# Host default used when nothing else is configured and /downloads is absent.
+DEFAULT_HOST_DOWNLOADS_DIR = Path.home() / "Downloads" / "mcp-videos"
+
+
+def resolve_downloads_dir(explicit: Optional[str] = None) -> Path:
+    """
+    Determine where downloaded videos should be saved.
+
+    This makes the server usable both inside Docker (where /downloads is a mounted
+    volume) and directly on a host machine (where an arbitrary local directory is
+    used instead).
+
+    Args:
+        explicit: An explicit directory (e.g. from the --downloads-dir CLI flag).
+            Takes precedence over everything else when provided.
+
+    Returns:
+        The resolved, absolute downloads directory as a Path. The directory is not
+        created here; ensure_downloads_directory() handles creation and validation.
+    """
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+
+    env_dir = os.environ.get(DOWNLOADS_DIR_ENV_VAR)
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+
+    # Legacy/Docker default: honour the mounted volume if it is present.
+    docker_dir = Path("/downloads")
+    if docker_dir.exists():
+        return docker_dir
+
+    # Running directly on a host with no configuration: use a sensible default.
+    return DEFAULT_HOST_DOWNLOADS_DIR.expanduser().resolve()
 
 
 class VideoDownloadError(Exception):
@@ -301,19 +348,31 @@ def _download_with_ytdl(url: str, ydl_opts: Dict[str, Any]) -> Dict[str, Any]:
                     raise VideoDownloadError(f"Unexpected error during download: {str(e)}")
 
 
-async def serve() -> None:
+async def serve(downloads_dir: Optional[str] = None) -> None:
     """
     Run the MCP server with video download tool.
-    
+
     This function initializes the MCP server and registers the following tools:
     1. download_video: Advanced video downloading tool using yt-dlp
-    
+
     The server runs indefinitely, handling tool requests from MCP clients.
+
+    Args:
+        downloads_dir: Optional directory to save downloaded videos to. When
+            omitted, the location is resolved via resolve_downloads_dir()
+            (environment variable, Docker volume, or host default).
     """
-    
+
     import sys
+
+    # Resolve and apply the downloads directory before serving any requests so
+    # that both Docker and non-Docker (local host) execution are supported.
+    global DOWNLOADS_DIR
+    DOWNLOADS_DIR = resolve_downloads_dir(downloads_dir)
+
     print("Starting MCP Video Downloader Server...", file=sys.stderr)
-    
+    print(f"Downloads directory: {DOWNLOADS_DIR}", file=sys.stderr)
+
     server = Server("mcp-video-downloader")
 
     @server.list_tools()
@@ -424,14 +483,15 @@ async def serve() -> None:
                         f"  • Type: {result.get('mime_type', 'Unknown')}",
                         f"  • Format: Video",
                         f"",
-                        f"� File Location:",
-                        f"  • Container path: {result['file_path']}",
-                        f"  • Local path: Available via mounted volume",
-                        f"  • Status: Saved to local filesystem",
+                        f"📂 File Location:",
+                        f"  • Path: {result['file_path']}",
+                        f"  • Directory: {DOWNLOADS_DIR}",
+                        f"  • Status: Saved to filesystem",
                         f"",
-                        f"💡 The file has been saved to your local downloads directory",
-                        f"   via the Docker volume mount. You can access it directly",
-                        f"   from your filesystem at the configured mount point.",
+                        f"💡 The file has been saved to the configured downloads",
+                        f"   directory. When running in Docker this is the mounted",
+                        f"   volume; when running locally it is a directory on your",
+                        f"   machine. You can access it directly from your filesystem.",
                         f"",
                     ]
                     

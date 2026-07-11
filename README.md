@@ -8,9 +8,10 @@ various platforms directly to your local filesystem using Docker volumes.
 
 - 🎥 Download videos from 100+ platforms (YouTube, Vimeo, TikTok, etc.)
 - 📐 Quality selection (best, 720p, 480p, 360p)
-- 💾 Direct filesystem access via Docker volumes
+- 💾 Direct filesystem access — via Docker volumes **or** a plain local directory
 - ✅ No file size limitations
 - 🐳 Containerized for easy deployment and secure isolated environment
+- 🖥️ Runs without Docker for quick local setup (see [Running Without Docker](#running-without-docker-local-install))
 - 🔧 Claude Desktop integration ready
 
 ## Configuration Options
@@ -25,10 +26,23 @@ various platforms directly to your local filesystem using Docker volumes.
 
 ## Prerequisites
 
+There are two ways to run this server. Pick one:
+
+**Docker (isolated, recommended for deployment):**
+
 - Docker installed and running
 - Basic knowledge of file system paths
 - Claude Desktop (for MCP integration)
 - ~200MB disk space for the Docker image
+
+**Local / without Docker (quick setup, no container):**
+
+- Python 3.13+
+- [`uv`](https://docs.astral.sh/uv/) installed (`brew install uv` on macOS)
+- Basic knowledge of file system paths
+- Claude Desktop (for MCP integration)
+
+See [Running Without Docker](#running-without-docker-local-install) for the local setup.
 
 ## File Structure
 
@@ -44,9 +58,11 @@ mcp-video-downloader/
 └── README.md              # This file
 ```
 
-## Quick Start
+## Quick Start (Docker)
 This guide shows you how to configure the MCP Video Downloader server with 
 Claude Desktop using Docker volumes for file access.
+
+> Prefer not to use Docker? Jump to [Running Without Docker](#running-without-docker-local-install).
 
 ### Step 1: Choose Your Downloads Directory
 
@@ -305,6 +321,20 @@ chmod 755 ~/Downloads/mcp-videos
 1. Check that the volume mount path is correct in your configuration
 2. Verify the downloads directory exists and has write permissions
 3. Test with a simple video download to ensure the tool is working
+4. When running without Docker, confirm the resolved downloads directory printed
+   on startup matches where you expect files (see [Running Without Docker](#running-without-docker-local-install))
+
+#### "No video formats found!" or "Video unavailable"
+
+This almost always means the bundled `yt-dlp` is out of date — sites change and
+older releases stop working. Upgrade it and rebuild if using Docker:
+
+```bash
+uv lock --upgrade-package yt-dlp
+uv sync
+```
+
+See [Keep yt-dlp Up to Date](#keep-yt-dlp-up-to-date-important) for details.
 
 ### Security Considerations
 
@@ -326,6 +356,108 @@ The MCP Video Downloader supports hundreds of video platforms through yt-dlp, in
 - And many more
 
 For a complete list, see the [yt-dlp supported sites documentation](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md).
+
+## Running Without Docker (Local Install)
+
+You can run the server directly on your machine with no container. Instead of a
+Docker volume, the server writes downloads to a normal local directory, chosen in
+this order of precedence:
+
+1. The `--downloads-dir PATH` command-line flag
+2. The `MCP_VIDEO_DOWNLOADS_DIR` environment variable
+3. The Docker volume path `/downloads`, if it exists
+4. `~/Downloads/mcp-videos` (the default when running on a host)
+
+### Step 1: Install
+
+```bash
+git clone https://github.com/velosomarcus/mcp-video-downloader.git
+cd mcp-video-downloader
+
+# Create the virtual environment and install dependencies
+uv sync
+```
+
+### Step 2: Choose Your Downloads Directory
+
+```bash
+# macOS/Linux
+mkdir -p ~/Downloads/mcp-videos
+```
+
+### Step 3: Try It From the Command Line
+
+```bash
+# Uses the default (~/Downloads/mcp-videos)
+uv run python -m mcp_video_downloader
+
+# Or point it at a specific directory
+uv run python -m mcp_video_downloader --downloads-dir ~/Downloads/mcp-videos
+```
+
+The server prints the resolved downloads directory to stderr on startup and then
+waits for MCP messages on stdin. Press `Ctrl+C` to stop it.
+
+### Step 4: Configure Claude Desktop (Local)
+
+Edit your Claude Desktop config (see [file locations](#configuration-file-locations)
+above) and add a server that runs `uv` directly instead of Docker. Replace
+`/absolute/path/to/mcp-video-downloader` with the folder you cloned, and set the
+downloads directory to your chosen path:
+
+```json
+{
+  "mcpServers": {
+    "mcp-video-downloader-local": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/absolute/path/to/mcp-video-downloader",
+        "run",
+        "python",
+        "-m",
+        "mcp_video_downloader",
+        "--downloads-dir",
+        "/Users/yourusername/Downloads/mcp-videos"
+      ]
+    }
+  }
+}
+```
+
+If `uv` is not on Claude Desktop's `PATH`, use its absolute path (find it with
+`which uv`, e.g. `/opt/homebrew/bin/uv` on Apple Silicon macOS).
+
+Restart Claude Desktop, then test with a prompt like:
+
+```
+Please download this YouTube video: https://www.youtube.com/watch?v=jNQXAC9IVRw
+```
+
+## Maintenance
+
+### Keep yt-dlp Up to Date (Important)
+
+Video sites (especially YouTube) frequently change how they serve content, which
+breaks older `yt-dlp` releases with errors like `No video formats found!` or
+`Video unavailable`. The pinned version in `uv.lock` will go stale over time, so
+refresh it periodically — and before building a new Docker image:
+
+```bash
+# Upgrade only yt-dlp to the latest release and update the lock file
+uv lock --upgrade-package yt-dlp
+uv sync
+
+# Verify the version
+uv run python -c "import yt_dlp; print(yt_dlp.version.__version__)"
+```
+
+If you already have the Docker image built, rebuild it after upgrading so the
+container ships the newer `yt-dlp`:
+
+```bash
+docker build -t mcp-video-downloader .
+```
 
 ## Contributing
 

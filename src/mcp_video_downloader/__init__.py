@@ -49,21 +49,32 @@ def main():
     )
     parser.add_argument("--help", action="store_true", help="Show this help message and exit")
     parser.add_argument("--version", action="store_true", help="Show version and exit")
-    
+    parser.add_argument(
+        "--downloads-dir",
+        metavar="PATH",
+        default=None,
+        help=(
+            "Directory to save downloaded videos to (for running outside Docker). "
+            "Overrides the MCP_VIDEO_DOWNLOADS_DIR environment variable. When "
+            "omitted, defaults to the Docker /downloads volume if present, "
+            "otherwise ~/Downloads/mcp-videos."
+        ),
+    )
+
     # Parse known args to allow for future extensibility
     args, unknown = parser.parse_known_args()
-    
+
     if args.help:
         parser.print_help()
         sys.exit(0)
-    
+
     if args.version:
         print(f"MCP Video Downloader v{__version__}")
         sys.exit(0)
-    
+
     # Start the MCP server
     try:
-        asyncio.run(serve())
+        asyncio.run(serve(downloads_dir=args.downloads_dir))
     except KeyboardInterrupt:
         # Exit gracefully without printing anything
         sys.exit(0)

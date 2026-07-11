@@ -1,6 +1,6 @@
 [project]
 name = "mcp-video-downloader"
-version = "0.4.1"
+version = "0.5.0"
 description = "A Model Context Protocol server with video download tools"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -11,7 +11,7 @@ maintainers = [
 keywords = ["mcp", "docker", "video-download", "yt-dlp"]
 license = { text = "MIT" }
 classifiers = []
-dependencies = ["mcp>=1.0.0", "yt-dlp>=2024.1.1"]
+dependencies = ["mcp>=1.0.0", "yt-dlp>=2025.6.9"]
 
 [project.scripts]
 mcp-video-downloader = "mcp_video_downloader:main"
